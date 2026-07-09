@@ -336,8 +336,15 @@
 
             // 1. Face Tracking & Memory
             if (results.faceLandmarks) {
-                eL = results.faceLandmarks[33];
-                eR = results.faceLandmarks[263];
+                // Calculate true center of the eyes by averaging inner and outer corners
+                let rOuter = results.faceLandmarks[33];
+                let rInner = results.faceLandmarks[133];
+                eL = { x: (rOuter.x + rInner.x) / 2, y: (rOuter.y + rInner.y) / 2 };
+
+                let lOuter = results.faceLandmarks[263];
+                let lInner = results.faceLandmarks[362];
+                eR = { x: (lOuter.x + lInner.x) / 2, y: (lOuter.y + lInner.y) / 2 };
+                
                 lastFacePos = { eL, eR };
                 if (isCurrentlyPalming) isCurrentlyPalming = false;
             } else if (lastFacePos) {

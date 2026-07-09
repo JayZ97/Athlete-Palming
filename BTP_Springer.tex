@@ -1,0 +1,902 @@
+\documentclass[runningheads]{llncs}
+
+\usepackage[T1]{fontenc}
+\usepackage{graphicx}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{listings}
+\usepackage{float}
+\usepackage{url}
+\usepackage{hyperref}
+
+\graphicspath{{assets/}}
+
+\lstset{
+  basicstyle=\ttfamily\footnotesize,
+  breaklines=true,
+  frame=single,
+  captionpos=b,
+  numbers=left,
+  numberstyle=\tiny,
+  xleftmargin=1.5em
+}
+
+\begin{document}
+
+\title{Automated Verification of Athlete Palming Exercises Using
+MediaPipe Holistic and a Spatial-Memory State Machine}
+
+\titlerunning{Automated Verification of Athlete Palming Exercises}
+
+\author{Jayanth\inst{1} \and
+Dr.~Manipriya S.\inst{1}}
+
+\authorrunning{Jayanth and Manipriya S.}
+
+\institute{Department of Computer Science and Engineering,
+IIIT Sri City, Andhra Pradesh, India\\
+\email{author1@iiits.in, author2@iiits.in}}
+
+\maketitle
+
+%% ----------------------------------------------------------------
+\begin{abstract}
+Palming is a structured eye recovery exercise that athletes perform
+by closing their eyes and placing both palms over them. This reduces
+light exposure and activates the parasympathetic nervous system (PNS),
+placing the body in a recovery state that improves reaction time and
+focus. Athletes perform this at home and, without supervision, there
+is no reliable way to verify whether the exercise is being carried
+out correctly. This paper presents a real-time web application that
+uses a webcam to automatically detect and time the palming posture
+using the MediaPipe Holistic framework. Euclidean distances are
+computed between the midpoints of the eye orbits, derived from inner
+and outer corner landmarks, and palm-centre landmarks (\#9) in
+real-time video, and compared against calibrated thresholds using a
+spatial-memory state machine that handles face occlusion. The
+prototype operates at 24--30~FPS on standard CPU hardware, requires
+no external sensors, and does not collect biometric data. Evaluation
+across 60 controlled trials at a standard operating distance of
+60~cm achieved 100\,\% precision, recall, and accuracy. Additional
+trials at 1--1.5~m revealed distance-dependent performance
+limitations. This work demonstrates that geometric computer vision
+is a practical, privacy-preserving alternative to sensor-based and
+manual compliance monitoring.
+
+\keywords{MediaPipe Holistic \and palming \and computer vision \and
+sports recovery \and occlusion handling \and pose estimation \and
+Flask \and compliance monitoring}
+\end{abstract}
+
+%% ----------------------------------------------------------------
+\section{Introduction}
+
+Palming is a relaxation technique for the eyes, formalised in 1891
+by Dr.\ William Bates~\cite{bates1920}. The practitioner covers
+both palms over their eyes, blocking ambient light and reducing
+optic-nerve stimulation. Athletes use this as a pre-training
+cognitive reset: it reduces eye fatigue, lowers sympathetic arousal,
+and shifts the autonomic nervous system toward the parasympathetic
+(recovery) mode---a physiological state associated with improved
+reaction time and concentration~\cite{gupta2020}.
+
+Standard athletic programmes typically recommend 5--10~minute
+palming sessions before physical training. Because the exercise is
+performed individually at home, coaches and sports-science personnel
+have no reliable means to verify that it is being carried out
+correctly, or that the correct posture is maintained for the
+prescribed duration. Current compliance monitoring methods---self-administered
+diaries or remote video calls---are either unreliable or
+unscalable~\cite{osterberg2005}.
+
+Computer vision (CV) has proven useful for activity monitoring and
+human--computer interaction. Most existing CV exercise systems,
+however, focus on active movements such as squats, curls, and posture
+correction~\cite{kotte2023}. Passive postures that involve covering
+the face present a qualitatively different detection problem, and no
+prior work has addressed this specific case.
+
+The design of this system was motivated by reasoning about how a
+human coach verifies palming: a coach simply remembers where the
+athlete's eyes are, and if that region of the face is covered by the
+hands, the exercise is being performed. The spatial-memory state
+machine introduced in this work replicates this human reasoning
+computationally. Furthermore, since the system's core purpose is
+ocular recovery and relaxation, an audio therapy module was
+incorporated so that athletes receive not only compliance monitoring
+but also an enhanced mindful rest experience during the exercise.
+
+This work makes the following novel contributions. First, to the
+best of our knowledge, this is the first system specifically designed
+for automated palming compliance verification in sports science.
+Second, a three-state spatial-memory state machine is introduced to
+handle complete face occlusion---a scenario not addressed by any
+existing CV exercise or eye-tracking system. Third, the approach
+requires no palming-specific training dataset, relying entirely on
+geometric relationships between MediaPipe landmarks, making it
+lightweight, hardware-independent, and privacy-preserving. Fourth,
+all inference runs client-side in the user's browser, meaning no
+video data ever leaves the device. Fifth, an integrated audio therapy
+module provides nature sounds, pink noise, and binaural beats to
+enhance the recovery benefit of the palming session.
+
+This paper presents a Flask-based web application that uses the
+MediaPipe Holistic model to automatically detect the palming posture
+from a standard webcam. No hardware other than a laptop is required,
+and no biometric data is stored.
+
+%% ----------------------------------------------------------------
+\section{Related Work}
+
+CV and facial landmark research span multiple application areas.
+The most relevant threads are reviewed below, and
+Table~\ref{tab:comparison} compares them with the present work.
+
+\subsection{CV-Based Exercise and Posture Monitoring}
+
+Several pose-estimation systems have been applied to active physical
+exercises. Kotte~et~al.~\cite{kotte2023} built a real-time
+posture-correction system for human-robot interaction based on
+YOLOv7, demonstrating that gym exercises are trackable at frame-rate
+on consumer hardware. MediaPipe Holistic provides an efficient
+framework for real-time landmark detection on standard CPU hardware
+without requiring a dedicated GPU, with near-zero licensing
+cost~\cite{lugaresi2019}. None of these works address passive
+recovery exercises, face-occlusion scenarios, or
+compliance-duration tracking.
+
+\subsection{Eye Tracking and Gaze Estimation}
+
+Eye tracking has a long history in human--computer interaction
+(HCI). Ghani~et~al.~\cite{ghani2013} presented GazePointer, a
+real-time mouse-pointer control system using iris and pupil
+detection, demonstrating gaze estimation on standard webcam hardware.
+Kartynnik~et~al.~\cite{kartynnik2019} developed the MediaPipe
+FaceMesh model, providing 468 accurate facial landmarks in real time
+from a monocular camera without dedicated eye-tracking hardware. In
+the sports and clinical context, biosignals including eye-movement
+data have been used to classify stress levels~\cite{giannakakis2019},
+further demonstrating that oculomotor signals are useful proxies for
+physiological state. All of these systems presuppose a clearly
+visible eye area, making them unsuitable for the palming scenario
+where the eyes are intentionally covered.
+
+\subsection{Facial Landmark-Based Monitoring}
+
+Real-time facial landmark extraction from standard cameras has been
+adopted for driver fatigue detection.
+Soukupov\'{a}~and~\v{C}ech~\cite{soukupova2016} introduced the
+eye-aspect ratio (EAR) using facial landmarks to distinguish alert
+from drowsy states in real-time, demonstrating the power of
+geometric landmark-based monitoring. The driver monitoring system of
+Chiou~et~al.~\cite{chiou2020} demonstrated that facial landmark
+estimation handles head-pose variation via an IR camera under
+partial occlusion. These works validate the core principle of this
+project---that geometric relationships between facial landmarks are a
+reliable, sensor-free signal---but they do not address hand-to-face
+proximity or the complete face occlusion inherent in palming.
+
+\subsection{Modern Gesture and MediaPipe-Based Systems}
+
+The proliferation of MediaPipe has enabled minimal-hardware gesture
+control. Mahmood~et~al.~\cite{mahmood2024} developed a real-time
+hand gesture recognition system using MediaPipe, mapping 21~hand
+landmarks to gesture classifications and confirming the precision of
+MediaPipe's hand landmark detection.
+S\'{a}nchez-Brizuela~et~al.~\cite{sanchez2023} built a lightweight
+real-time hand segmentation system using MediaPipe hand landmarks,
+demonstrating their reliability across diverse hand shapes and
+positions. The stability of MediaPipe's hand landmarks, particularly
+LM\,\#9 (Middle Finger MCP joint) as a geometrically central anchor,
+directly motivates its selection as the palm proxy in this system.
+
+\subsection{Wearable Sensor Approaches}
+
+EEG sensors can measure physiological states but carry significant
+practical burdens~\cite{casson2019}. Zheng~et~al.~\cite{zheng2014}
+demonstrated EEG-based classification of cognitive states, but such
+approaches require costs of \$200--\$20{,}000 per unit, professional
+installation, and cognitive and social overheads incompatible with a
+casual home-based warm-up routine.
+
+\subsection{Self-Reporting and Remote Supervision}
+
+Manual logging and periodic review are the predominant approaches in
+current sports-science practice for home compliance monitoring.
+Self-reported exercise adherence data are consistently found to be
+unreliable~\cite{osterberg2005}. Video-call coaching supervision is
+staff-intensive and cannot scale beyond a 1:1 athlete-to-coach ratio.
+
+\begin{table}[H]
+\caption{Comparison of Palming Compliance Methods}
+\label{tab:comparison}
+\centering
+\begin{tabular}{lccccc}
+\toprule
+Method & Auto? & Cost & Scale? & Accurate? & Home? \\
+\midrule
+Self-Reporting        & No  & Free & Yes & Low  & Yes     \\
+Video-Call Supv.      & No  & Low  & No  & Med  & Yes     \\
+EEG/EOG Wearables     & Yes & High & No  & High & No      \\
+Gym CV (YOLOv7)       & Yes & Low  & Yes & High & Partial \\
+\textbf{This Work}    & \textbf{Yes} & \textbf{Free} &
+\textbf{Yes} & \textbf{High} & \textbf{Yes} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+%% ----------------------------------------------------------------
+\section{Need for the Work}
+
+Palming is an effective recovery and PNS-activation exercise if two
+conditions are met: (a)~correct hand-over-eye placement, and
+(b)~the posture being held for the clinically prescribed duration
+(usually 5--10~minutes). Without objective verification, coaching
+staff cannot guarantee that the athlete uses the correct form or
+achieves the intended physiological benefit.
+Table~\ref{tab:compliance} evaluates common compliance methods
+against the four requirements outlined below.
+
+\begin{table}[H]
+\caption{Compliance Method Evaluation}
+\label{tab:compliance}
+\centering
+\begin{tabular}{lcccc}
+\toprule
+Method            & Auto? & Cost & Scale? & Home? \\
+\midrule
+Self-Report       & No    & None & Yes    & Yes     \\
+Video Supervision & No    & Low  & No     & Yes     \\
+EEG / EOG         & Yes   & High & No     & No      \\
+Gym CV (YOLO)     & Yes   & Low  & Yes    & Partial \\
+Gaze-Based HCI    & Yes   & Low  & Yes    & Partial \\
+\textbf{This work}& \textbf{Yes} & \textbf{None} &
+\textbf{Yes} & \textbf{Yes} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Current CV solutions are designed for active, gym-style exercises
+involving a full range of body movements~\cite{kotte2023}. Palming
+introduces a qualitatively new challenge: the region of interest
+(the eyes) is purposefully covered by the hands throughout the
+exercise. Eye-tracking systems similarly presuppose a visible,
+unobstructed face~\cite{ghani2013,kartynnik2019}. A suitable
+solution must satisfy the following four requirements
+simultaneously:
+
+\begin{enumerate}
+  \item \textbf{Non-intrusive} -- no wearables or specialised
+        hardware; only a standard laptop webcam.
+  \item \textbf{Automated} -- no real-time human control; the
+        system should be self-contained and record results.
+  \item \textbf{Scalable} -- a single server deployment must
+        support an entire sports team concurrently.
+  \item \textbf{Privacy-preserving} -- no video containing
+        biometric data leaves the device; only derived metadata
+        (session duration, boolean compliance flag) is retained.
+\end{enumerate}
+
+All methods cited in Section~2 inadequately satisfy all four
+requirements. Standard webcam hardware satisfies constraint~(1),
+and the remaining three constraints motivate a software-only
+geometric CV approach based on facial and hand landmark
+relationships.
+
+%% ----------------------------------------------------------------
+\section{Problem Statement}
+
+Given a real-time $640\times480$ webcam stream of a seated athlete,
+the system must determine: (a)~whether both palms are correctly
+placed over the closed eyes at any given moment, and (b)~the
+cumulative duration of such a posture held continuously, producing
+an accurate session log for coach compliance review.
+
+Three technical challenges arise:
+
+\begin{itemize}
+  \item \textbf{Face occlusion.} Palming physically covers the
+        face, causing MediaPipe's facial landmark tracker to lose
+        all eye reference points for the entire active session.
+  \item \textbf{Proximity ambiguity.} A hand resting on the cheek
+        or positioned above the eyes may appear close in 2-D image
+        coordinates without constituting a valid palm-over-eye
+        posture. Raised thresholds and a dead-zone guard are
+        required.
+  \item \textbf{Real-time constraint.} The complete pipeline
+        (capture $\rightarrow$ inference $\rightarrow$ logic
+        $\rightarrow$ encode $\rightarrow$ display) must run at a
+        minimum of 24~FPS on inexpensive hardware with end-to-end
+        latency below 100~ms.
+\end{itemize}
+
+%% ----------------------------------------------------------------
+\section{Proposed System}
+
+\subsection{Architecture Overview}
+
+The system uses a client-side edge-computing architecture in which
+all computer-vision inference runs directly in the user's browser.
+A webcam feed is captured by the browser's \texttt{getUserMedia()}
+API and processed locally through the MediaPipe Holistic JavaScript
+SDK loaded from CDN. Because all detection logic executes on the
+client device, no video data is ever transmitted to the server;
+the Flask backend acts only as a lean JSON REST API whose sole
+responsibility is persisting session metadata to MongoDB. The
+complete system architecture is shown in
+Fig.~\ref{fig:architecture}, and the high-level processing pipeline
+is depicted in Fig.~\ref{fig:pipeline}.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth]{architecture.png}
+  \caption{Complete system architecture. All CV inference is
+  confined to the client-side browser boundary. Only session
+  metadata is transmitted as JSON to the Flask server and
+  persisted in MongoDB. No video or biometric data ever leaves
+  the device.}
+  \label{fig:architecture}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth]{fig1_pipeline.png}
+  \caption{Five-stage processing pipeline: Webcam Input
+  $\rightarrow$ Frame Extraction $\rightarrow$ MediaPipe
+  Holistic Inference $\rightarrow$ Logic Layer $\rightarrow$
+  Output Feedback.}
+  \label{fig:pipeline}
+\end{figure}
+
+\subsection{Input Layer}
+
+The athlete opens the web application in a standard browser, which
+immediately requests camera access through the
+\texttt{getUserMedia()} API. Once permission is granted, the browser
+begins capturing video at $640\times480$ pixels at 30~FPS from the
+front-facing camera. Each frame is extracted as an image element and
+forwarded to the MediaPipe Holistic model running on the same device.
+No frame is stored or transmitted at this stage; the raw pixel data
+exists only in memory for the duration of a single inference pass,
+after which it is discarded.
+
+\begin{lstlisting}[language=Java,
+caption={Frame acquisition (client-side JavaScript)}]
+camera = new Camera(videoElement, {
+  onFrame: async () => {
+    await holistic.send(
+        {image: videoElement});
+  },
+  facingMode: 'user',
+  width: 640, height: 480
+});
+camera.start();
+\end{lstlisting}
+
+\subsection{Perception Layer}
+
+Each incoming frame is passed to MediaPipe
+Holistic~\cite{lugaresi2019}, which runs three simultaneous
+sub-pipelines to extract the landmark coordinates required for
+palming detection. The Face Mesh pipeline analyses the full facial
+region and produces 468 landmarks~\cite{kartynnik2019}; from these,
+the inner and outer corner landmarks of each eye are extracted and
+their midpoint is computed to obtain a geometrically precise
+eye-centre reference point. For the left eye, the outer corner
+(LM\,\#33) and inner corner (LM\,\#133) are averaged; for the right
+eye, the outer corner (LM\,\#263) and inner corner (LM\,\#362) are
+averaged. These midpoints mark the target palm-coverage zone with
+greater accuracy than either corner landmark alone. In parallel,
+the Hand Tracking pipeline processes each detected hand and produces
+21 landmarks per hand; LM\,\#9, the Middle Finger MCP joint, is
+extracted as the palm-centre proxy~\cite{sanchez2023}. The BlazePose
+pipeline runs internally to provide body-level region-of-interest
+cropping that accelerates both face and hand detection. The output
+of this layer is a set of normalised $(x,y)$ coordinates for the
+two eye midpoints and the two palm-centre landmarks, which are
+passed directly to the Logic Layer for distance computation.
+Fig.~\ref{fig:landmarks} illustrates the key landmarks used.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.75\textwidth]{fig5_landmarks.png}
+  \caption{Key landmarks for palming detection: eye-orbit midpoints
+  computed from outer and inner corner landmarks (LM\,\#33+\#133
+  for left eye; LM\,\#263+\#362 for right eye) from Face Mesh;
+  LM\,\#9 (Middle Finger MCP joint) from Hand Tracking. Distances
+  $d_L$ and $d_R$ are computed independently for each hand.}
+  \label{fig:landmarks}
+\end{figure}
+
+\subsection{Verification Logic}
+
+The normalised landmark coordinates produced by the Perception Layer
+are used to compute the 2-D Euclidean distance between each
+palm-centre and its corresponding eye midpoint in $[0,1]^2$ image
+space:
+
+\begin{equation}
+  d = \sqrt{(x_p - x_e)^2 + (y_p - y_e)^2}
+  \label{eq:dist}
+\end{equation}
+
+where $(x_p, y_p)$ is the palm-centre coordinate and $(x_e, y_e)$
+is the computed eye midpoint coordinate. Using normalised coordinates
+ensures that the threshold values remain independent of camera
+resolution or display size. This distance is computed independently
+for the left hand ($d_L$) and right hand ($d_R$), and the result is
+classified into one of four threshold zones depicted in
+Fig.~\ref{fig:zones} and listed in Table~\ref{tab:zones}.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth]{fig4_threshold_zones.png}
+  \caption{Distance threshold zones. The session timer activates
+  only when both $d_L$ and $d_R$ simultaneously fall in the
+  palming zone ($0.01 < d < 0.20$). The transition band
+  ($0.20$--$0.30$) provides hysteresis to prevent timer
+  flickering at zone boundaries.}
+  \label{fig:zones}
+\end{figure}
+
+\begin{table}[H]
+\caption{Threshold Zones and Corresponding States}
+\label{tab:zones}
+\centering
+\begin{tabular}{lll}
+\toprule
+Zone         & Range              & State \\
+\midrule
+Dead zone    & $d < 0.01$         & True-positive guard \\
+Palming zone & $0.01 < d < 0.20$  & \textsc{Active} -- timer runs \\
+Transition   & $0.20 < d < 0.30$  & Hysteresis -- no change \\
+Idle zone    & $d > 0.30$         & \textsc{Waiting} -- timer reset \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The threshold values were determined empirically during development.
+At a standard operating distance of approximately 60~cm from the
+webcam, LM\,\#9 was observed to align directly over the computed eye
+midpoint when palms correctly covered the eyes, producing normalised
+distance values consistently below 0.20. This established the upper
+bound of the palming zone. The dead zone lower bound of 0.01 guards
+against false positives that could arise when the subject is
+extremely close to the camera, causing the palm centre to appear
+coincident with the eye midpoint despite the hands not covering the
+eyes. The transition band between 0.20 and 0.30 provides hysteresis
+to prevent the timer from flickering when hands are at zone
+boundaries. These values were validated through 60 controlled trials
+at 60~cm achieving 100\,\% accuracy, confirming their suitability for
+typical indoor webcam usage at standard desk distances.
+
+\subsection{Occlusion Handling}
+
+Once palming begins, the face is completely covered and MediaPipe
+can no longer detect any facial landmarks, which would ordinarily
+cause the system to lose its eye reference points and terminate the
+session incorrectly. The design of the occlusion-handling mechanism
+was inspired by how a human observer would reason about this
+situation: a person watching an athlete palm their eyes simply
+remembers where the eyes were before the hands covered them, and
+uses that remembered position to confirm the exercise is ongoing.
+This reasoning is implemented as a three-state spatial-memory
+machine shown in Fig.~\ref{fig:statemachine}.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth]{fig6_state_machine.png}
+  \caption{Occlusion-handling state machine. Eye midpoint
+  coordinates frozen in \texttt{lastFacePos} at the FACE~LOCKED
+  transition sustain correct distance computation throughout
+  the PALMING~ACTIVE state.}
+  \label{fig:statemachine}
+\end{figure}
+
+In the \textbf{IDLE} state, face landmarks are detected normally
+and the eye midpoints in \texttt{lastFacePos} are updated every
+frame to track natural head movement. As the hands approach the
+face and enter the transition zone, the system moves to the
+\textbf{FACE LOCKED} state, freezing the last successfully computed
+eye midpoints into \texttt{lastFacePos} before occlusion begins.
+Once both $d_L$ and $d_R$ fall within the palming zone, the system
+enters \textbf{PALMING ACTIVE} and the session timer begins counting
+using the frozen coordinates. The state returns to IDLE when both
+hands leave the zone ($d > 0.30$), at which point live face tracking
+resumes. The spatial-memory logic is listed below:
+
+\begin{lstlisting}[language=Java,
+caption={Spatial-memory occlusion logic (JavaScript)}]
+if (results.faceLandmarks) {
+  const lo=results.faceLandmarks[33];
+  const li=results.faceLandmarks[133];
+  const ro=results.faceLandmarks[263];
+  const ri=results.faceLandmarks[362];
+  eL={x:(lo.x+li.x)/2, y:(lo.y+li.y)/2};
+  eR={x:(ro.x+ri.x)/2, y:(ro.y+ri.y)/2};
+  lastFacePos={eL,eR};
+  if(isCurrentlyPalming) isCurrentlyPalming=false;
+} else if (lastFacePos) {
+  eL=lastFacePos.eL;
+  eR=lastFacePos.eR; // frozen
+}
+\end{lstlisting}
+
+\subsection{Output Layer}
+
+The session state produced by the Occlusion Handling layer is
+rendered as an HTML overlay on the live video feed, giving the
+athlete immediate visual feedback without any additional hardware.
+When both palms are correctly placed, the overlay shows
+\textsc{Active: Xs} in green with the session timer incrementing.
+When hands are absent or outside the palming zone the overlay shows
+\textsc{Waiting\ldots} in grey. A red \textsc{Warning} alert appears
+if one or both palm centres approach within 5\,\% of a frame edge,
+indicating reduced detection reliability. In addition to compliance
+feedback, the system includes a goal-tracking progress bar, a
+goal-completion notification with a synthesised chime, and an audio
+therapy module. The audio module provides nature sounds (rain, ocean,
+forest), procedurally generated pink noise, and binaural beats
+(alpha 10~Hz, theta 6~Hz) via the Web Audio API. This module was
+included because the system's core purpose is ocular recovery and
+relaxation; providing audio stimulation while the athlete's eyes are
+closed enhances the mindful rest benefit of the exercise beyond
+simple compliance tracking.
+
+%% ----------------------------------------------------------------
+\section{Data Used}
+
+The system operates without any custom training dataset, using
+pre-trained models together with runtime geometric computation.
+
+Each $640\times480$ frame captured from the webcam is passed to
+MediaPipe Holistic and discarded immediately after processing. No
+frames are written to disk at any point. MediaPipe Holistic is
+trained by Google on approximately 30{,}000 annotated in-the-wild
+images~\cite{lugaresi2019}. No fine-tuning is required because the
+geometric relationship between a hand and a face is a universal
+anatomical property independent of person-to-person variation.
+Critically, no palming-specific dataset was collected or required:
+the system does not learn to recognise palming as a visual pattern
+but instead determines whether palming is occurring through the
+Euclidean distance between LM\,\#9 and the computed eye midpoint.
+This means the system generalises across different users without any
+retraining.
+
+The only data retained at runtime is session metadata: each session
+record stores \texttt{session\_date}, \texttt{start\_time},
+\texttt{end\_time}, \texttt{duration\_seconds},
+\texttt{day\_of\_week}, and \texttt{audio\_track}. These records are
+sent as JSON to the Flask backend and persisted in MongoDB. No raw
+video, landmark coordinates, or biometric data are ever saved,
+satisfying data-minimisation principles relevant to institutional
+sports-science deployments.
+
+%% ----------------------------------------------------------------
+\section{Results}
+
+To evaluate system performance, 90 trials were conducted by a
+single subject under two distance conditions. In the first
+condition, the subject was seated approximately 60~cm from the
+webcam under standard indoor lighting (approximately 150~lux). In
+the second condition, the subject was seated at 1--1.5~m from the
+webcam under the same lighting. Three scenarios were tested under
+each condition: (1)~both palms correctly covering the closed eyes,
+(2)~hands resting on the cheeks without covering the eyes, and
+(3)~hands placed on the lap outside the palming zone. These three
+scenarios correspond directly to the three technical challenges
+identified in Section~4: correct palming detection, proximity
+ambiguity, and idle-state detection respectively.
+
+Table~\ref{tab:results60} shows results at 60~cm and
+Table~\ref{tab:results150} shows results at 1--1.5~m.
+
+\begin{table}[H]
+\caption{Evaluation Results at 60~cm Operating Distance (60 Trials)}
+\label{tab:results60}
+\centering
+\begin{tabular}{lc}
+\toprule
+Metric & Value \\
+\midrule
+True Positives  (eyes covered, detected)        & 20 / 20 \\
+False Negatives (eyes covered, missed)          & 0 / 20  \\
+True Negatives  (not palming, not detected)     & 40 / 40 \\
+False Positives (not palming, falsely detected) & 0 / 40  \\
+\midrule
+Precision & 1.00 (100\,\%) \\
+Recall    & 1.00 (100\,\%) \\
+Accuracy  & 1.00 (100\,\%) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[H]
+\caption{Evaluation Results at 1--1.5~m Operating Distance (30 Trials)}
+\label{tab:results150}
+\centering
+\begin{tabular}{lc}
+\toprule
+Metric & Value \\
+\midrule
+True Positives  (eyes covered, detected)        & 10 / 10 \\
+False Negatives (eyes covered, missed)          & 0 / 10  \\
+True Negatives  (not palming, not detected)     & 17 / 20 \\
+False Positives (cheeks falsely detected)       & 3 / 20  \\
+\midrule
+Precision & 0.77 (77\,\%) \\
+Recall    & 1.00 (100\,\%) \\
+Accuracy  & 0.90 (90\,\%) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+At 60~cm the threshold zones produce a clear spatial separation
+between the palming posture and the non-palming scenarios, yielding
+perfect classification across all 60 trials. At 1--1.5~m, the face
+occupies a smaller region of the frame and the normalised
+eye-to-cheek distance decreases, causing three cheek-placement
+trials to briefly enter the palming zone. However, in all three
+cases the system flickered between \textsc{Active} and
+\textsc{Waiting} and never sustained a false active session beyond
+two seconds, indicating that the hysteresis band partially mitigated
+the effect. Eye-covering trials and lap trials remained 100\,\%
+correct at the greater distance. These results confirm that the
+system is optimised for a standard desk operating distance of
+approximately 60~cm.
+
+%% ----------------------------------------------------------------
+\section{Current Status}
+
+Phases~1 and~2 are complete. The Flask web application runs
+client-side computer vision at 24--30~FPS end-to-end on standard
+hardware (tested on an Intel Core~i5). No video is stored to disk.
+Session data is persisted to MongoDB with aggregate statistics
+available via a REST API. The system includes an audio therapy
+module with nature sounds (rain, ocean, forest), procedurally
+generated pink noise, and binaural beats (alpha 10~Hz, theta 6~Hz)
+via the Web Audio API. A configurable goal timer tracks cumulative
+palming time per session. Table~\ref{tab:stack} summarises the full
+technology stack.
+
+\begin{table}[H]
+\caption{Implementation Stack}
+\label{tab:stack}
+\centering
+\begin{tabular}{lll}
+\toprule
+Component  & Technology              & Role \\
+\midrule
+Web server & Python Flask            & REST API; serves frontend \\
+CV Engine  & MediaPipe Holistic JS   & Face + hand detection \\
+Camera     & \texttt{getUserMedia()} & Frame capture (client) \\
+Distance   & Vanilla JavaScript      & Euclidean distance \\
+Database   & MongoDB (pymongo)       & Session persistence \\
+Audio      & Web Audio API           & Soundscape therapy \\
+Frontend   & HTML5 / CSS3 / JS       & UI, video, overlays \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The user interface follows a simple flow: (1)~the athlete lands on
+the web page, (2)~clicks \emph{Start Session} to open the camera,
+(3)~performs the palming exercise while the timer counts up (shown
+in green), and (4)~ends the session. Session data is automatically
+saved to MongoDB for coach review.
+
+%% ----------------------------------------------------------------
+\section{Limitations}
+
+The following limitations should be considered when interpreting
+the results and deploying the system.
+
+\textbf{Distance dependency.} The threshold values are calibrated
+for an operating distance of approximately 60~cm. At 1--1.5~m,
+the face occupies a smaller region of the frame and the normalised
+distances between facial landmarks decrease, causing the cheek
+placement scenario to occasionally trigger brief false positives.
+Tightening the palming zone threshold would reduce false positives
+at distance but risks missing genuine palming detections at closer
+range, representing a fundamental precision-recall tradeoff.
+
+\textbf{Palm orientation not verified.} The system detects proximity
+of the palm-centre landmark to the eye midpoint but does not verify
+that the palm is facing inward toward the eyes. In testing,
+presenting the back of the hand toward the face at close range was
+found to also trigger the palming zone. A palm-orientation check
+using additional hand landmarks could address this in future work.
+
+\textbf{Single-subject evaluation.} All 90 trials were conducted by
+one subject under controlled indoor lighting (approximately 150~lux)
+at a fixed desk. Performance under varied lighting conditions,
+different skin tones, different face sizes, and glasses has not been
+formally evaluated.
+
+\textbf{Low lighting.} Testing at approximately 30--40~lux showed
+that at close range (approximately 40~cm) the system continues to
+perform well, but at greater distances MediaPipe struggles to detect
+landmarks reliably, compounding the distance limitation above.
+
+\textbf{Multiple users in frame.} When a second person enters the
+camera frame during a palming session, MediaPipe detects the
+additional face and the session timer incorrectly reverts to
+\textsc{Waiting}. The current system is designed for single-athlete
+use and does not support multi-person disambiguation.
+
+\textbf{Head movement during palming.} Small head movements during
+palming are handled correctly by the spatial-memory state machine.
+However, larger head rotations or significant lateral movements
+cause the session timer to revert to \textsc{Waiting} because the
+frozen eye coordinates no longer match the actual eye position,
+increasing the computed distance beyond the idle threshold.
+
+\textbf{Proof-of-concept scale.} The system is a working prototype
+evaluated at small scale. Deployment to a full sports team with
+concurrent sessions requires further load testing of the Flask and
+MongoDB backend.
+
+%% ----------------------------------------------------------------
+\section{Future Work}
+
+The development roadmap is presented in Fig.~\ref{fig:roadmap}.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth]{fig2_roadmap.png}
+  \caption{Development roadmap across four phases (Wk\,1--8).
+  Phases~1 and~2 are complete; Phases~3 and~4 are planned.}
+  \label{fig:roadmap}
+\end{figure}
+
+\begin{itemize}
+  \item \textbf{Phase~1 (Complete):} Flask web app with
+        client-side MediaPipe Holistic detection and real-time
+        palming verification.
+  \item \textbf{Phase~2 (Complete):} MongoDB session logging,
+        audio therapy module, goal timer, session statistics
+        dashboard.
+  \item \textbf{Phase~3 (Planned):} BlazePose shoulder
+        landmarks (\#11, \#12) and elbow landmarks (\#13, \#14)
+        could be incorporated to verify that the recommended
+        posture (elbows supported, spine upright) is maintained
+        throughout the session, reducing neck strain risk. A
+        palm-orientation check using additional hand landmarks
+        could also be added to eliminate the back-of-hand false
+        positive case.
+  \item \textbf{Phase~4 (Planned):} The prototype could be
+        extended to include a multi-athlete login portal, a coach
+        dashboard with per-athlete compliance timelines, and CSV
+        and PDF data export for integration with team medical
+        records. Migration from REST API to WebSocket-based
+        communication would enable real-time coach monitoring of
+        live athlete sessions.
+\end{itemize}
+
+%% ----------------------------------------------------------------
+\section{Conclusion}
+
+This paper presented a real-time, webcam-based web application for
+automated verification of athlete palming exercises using MediaPipe
+Holistic. The system computes Euclidean distances between palm-centre
+landmark LM\,\#9 and geometrically precise eye midpoints derived
+from inner and outer corner landmarks, across four calibrated
+threshold zones, to detect when both palms correctly cover the eyes.
+A three-state spatial-memory state machine, inspired by how a human
+observer remembers and uses the last known eye position, sustains
+accurate session timing throughout the face-occluding phase of the
+exercise. An integrated audio therapy module further enhances the
+recovery benefit by providing nature sounds, pink noise, and binaural
+beats while the athlete's eyes are closed. The prototype achieves
+24--30~FPS on commodity CPU hardware with no dedicated sensors, no
+stored video, and no biometric data retention.
+
+Evaluation across 60 controlled trials at 60~cm achieved 100\,\%
+precision, recall, and accuracy. Additional trials at 1--1.5~m
+yielded 77\,\% precision and 90\,\% accuracy, identifying operating
+distance as the primary performance boundary of the current
+implementation.
+
+To the best of our knowledge, this is the first system specifically
+designed for palming compliance verification in sports science.
+Unlike existing CV exercise systems that assume a visible face, and
+unlike eye-tracking systems that require an exposed eye area, this
+system uniquely handles intentional complete face occlusion through
+spatial memory. The purely geometric approach eliminates the need
+for any palming-specific training dataset, making the system
+generalisable across users without retraining. The four-phase
+roadmap could extend the prototype to posture verification, palm
+orientation checking, and multi-athlete dashboards.
+
+\begin{credits}
+\subsubsection{\discintname}
+The authors have no competing interests to declare that are
+relevant to the content of this article.
+\end{credits}
+
+%% ----------------------------------------------------------------
+\begin{thebibliography}{15}
+
+\bibitem{bates1920}
+Bates, W.H.: Perfect Sight Without Glasses.
+Central Fixation Publishing, New York (1920)
+
+\bibitem{gupta2020}
+Gupta, S.K., Aparna, S.: Effect of yoga ocular exercises on eye
+fatigue. International Journal of Yoga \textbf{13}(1), 76--79 (2020).
+\doi{10.4103/ijoy.IJOY\_26\_19}
+
+\bibitem{osterberg2005}
+Osterberg, L., Blaschke, T.: Adherence to medication.
+New England Journal of Medicine \textbf{353}(5), 487--497 (2005)
+
+\bibitem{kotte2023}
+Kotte, H., Krav\v{c}\'{i}k, M., Duong-Trung, N.: Real-time posture
+correction in gym exercises: A computer vision-based approach. In:
+Proc. MILeS Workshop at 18th European Conf. on Technology Enhanced
+Learning (EC-TEL), Aveiro, Portugal, pp. 64--70 (2023)
+
+\bibitem{lugaresi2019}
+Lugaresi, C., et al.: MediaPipe: A framework for building perception
+pipelines. In: Proc. Workshop on Computer Vision for AR/VR,
+Long Beach, CA (2019)
+
+\bibitem{ghani2013}
+Ghani, M.U., Chaudhry, S., Sohail, M., Geelani, M.N.:
+GazePointer: A real time mouse pointer control implementation based
+on eye gaze tracking. In: Proc. IEEE Int. Multi-Topic Conf.
+(INMIC), pp. 154--159 (2013).
+\doi{10.1109/INMIC.2013.6731342}
+
+\bibitem{kartynnik2019}
+Kartynnik, Y., Ablavatski, A., Grishchenko, I., Grundmann, M.:
+Real-time facial surface geometry from monocular video on mobile
+GPUs. In: Proc. CVPR Workshop on Computer Vision for AR/VR,
+Long Beach, CA (2019). arXiv:1907.06724
+
+\bibitem{giannakakis2019}
+Giannakakis, G., Grigoriadis, D., Giannakaki, K., Simantiraki, O.,
+Roniotis, A., Tsiknakis, M.: Review on psychological stress
+detection using biosignals. IEEE Transactions on Affective Computing
+\textbf{13}(1), 440--460 (2019).
+\doi{10.1109/TAFFC.2019.2927337}
+
+\bibitem{soukupova2016}
+Soukupov\'{a}, T., \v{C}ech, J.: Real-time eye blink detection
+using facial landmarks. In: Proc. 21st Computer Vision Winter
+Workshop (CVWW) (2016)
+
+\bibitem{chiou2020}
+Chiou, C.Y., et al.: Driver monitoring using sparse representation
+with part-based temporal face descriptors. IEEE Trans. Intelligent
+Transportation Systems \textbf{21}(1), 346--361 (2020).
+\doi{10.1109/TITS.2019.2892413}
+
+\bibitem{mahmood2024}
+Mahmood, N.T., Jabbar, M.S., Abdalrazak, M.: A real-time hand
+gesture recognition based on MediaPipe and support vector machine.
+In: Saeed, F., Mohammed, F., Fazea, Y. (eds.) Advances in
+Intelligent Computing Techniques and Applications. IRICT 2023.
+LNDECT, vol.~211. Springer, Cham (2024).
+\doi{10.1007/978-3-031-59707-7\_23}
+
+\bibitem{sanchez2023}
+S\'{a}nchez-Brizuela, G., Cisnal, A., de~la~Fuente-L\'{o}pez, E.,
+Fraile, J.C., P\'{e}rez-Turiel, J.: Lightweight real-time hand
+segmentation leveraging MediaPipe landmark detection.
+Virtual Reality \textbf{27}, 3125--3132 (2023).
+\doi{10.1007/s10055-023-00858-0}
+
+\bibitem{casson2019}
+Casson, A.J.: Wearable EEG and beyond.
+Biomedical Engineering Letters \textbf{9}(1), 53--71 (2019).
+\doi{10.1007/s13534-018-00093-6}
+
+\bibitem{zheng2014}
+Zheng, W.L., Zhu, J.Y., Peng, Y., Lu, B.L.: EEG-based emotion
+classification using deep belief networks. In: Proc. IEEE Int.
+Conf. Multimedia and Expo (ICME), pp. 1--6 (2014).
+\doi{10.1109/ICME.2014.6890166}
+
+\end{thebibliography}
+
+\end{document}
