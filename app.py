@@ -1,3 +1,4 @@
+# pyrefly: ignore [missing-import]
 from flask import Flask, render_template, jsonify, request
 from database import save_session, get_all_sessions, get_session_stats
 from datetime import datetime
@@ -50,4 +51,4 @@ def api_session_stats():
     return jsonify(get_session_stats())
 
 if __name__ == '__main__':
-    app.run(host='0.0.0.0', port=5000, debug=False)
+    app.run(host='0.0.0.0', port=8080, debug=False)

@@ -298,14 +298,19 @@
         const videoElement = document.getElementById('videoElement');
         let camera = null;
         
-        // Algorithm Thresholds (Translated from camera.py)
-        const MAX_DIST = 0.20;
-        const MIN_DIST = 0.01;
+        // Algorithm Thresholds — IPD-Scaled (depth-adaptive)
+        // Instead of a static pixel threshold, detection scales with the live
+        // Interpupillary Distance (IPD) which shrinks/grows as the user moves
+        // closer to or farther from the webcam.
+        const BASE_RATIO  = 1.8;   // palm must be within 1.8× the IPD from the eye
+        const MIN_RATIO   = 0.08;  // absolute floor to prevent jitter at tiny IPD values
+        const HYSTERESIS  = 1.5;   // exit multiplier — deactivation requires 1.5× the entry distance
         const FRAME_MARGIN = 0.05;
         
         // State Variables
         let isCurrentlyPalming = false;
         let lastFacePos = null;
+        let lastIPD = null;        // stores last valid IPD for spatial memory phase
         let currentStretchStart = null;
         let sessionDuration = 0;
         let completedStretches = [];
@@ -333,6 +338,7 @@
             let dL = 0, dR = 0;
             let wasPalming = isCurrentlyPalming;
             let eL = null, eR = null;
+            let ipd = lastIPD;  // default to stored IPD for spatial memory
 
             // 1. Face Tracking & Memory
             if (results.faceLandmarks) {
@@ -345,15 +351,20 @@
                 let lInner = results.faceLandmarks[362];
                 eR = { x: (lOuter.x + lInner.x) / 2, y: (lOuter.y + lInner.y) / 2 };
                 
+                // Compute live IPD as the depth-adaptive geometric anchor
+                ipd = getDistance(eL, eR);
+                lastIPD = ipd;
+
                 lastFacePos = { eL, eR };
                 if (isCurrentlyPalming) isCurrentlyPalming = false;
             } else if (lastFacePos) {
                 eL = lastFacePos.eL;
                 eR = lastFacePos.eR;
+                // ipd already set to lastIPD above
             }
 
             // 2. Hand Tracking (#9 Palm Center)
-            if (results.leftHandLandmarks && results.rightHandLandmarks && eL && eR) {
+            if (results.leftHandLandmarks && results.rightHandLandmarks && eL && eR && ipd) {
                 // MediaPipe JS flips Left/Right relative to Python due to mirroring, 
                 // but the geometric distance logic remains exactly the same.
                 let pL = results.leftHandLandmarks[9]; 
@@ -367,18 +378,21 @@
                 dL = getDistance(pL, eL);
                 dR = getDistance(pR, eR);
 
-                // Threshold Check
-                if (dL > MIN_DIST && dL < MAX_DIST && dR > MIN_DIST && dR < MAX_DIST) {
+                // Dynamic IPD-Scaled Threshold Check
+                const dynamicMax  = Math.max(ipd * BASE_RATIO, MIN_RATIO);
+                const dynamicExit = Math.max(ipd * BASE_RATIO * HYSTERESIS, MIN_RATIO);
+                if (dL < dynamicMax && dR < dynamicMax) {
                     isCurrentlyPalming = true;
-                } else if (dL > MAX_DIST + 0.1 || dR > MAX_DIST + 0.1) {
+                } else if (dL > dynamicExit || dR > dynamicExit) {
                     isCurrentlyPalming = false;
                 }
             }
             // NOTE: No else branch here — when hands aren't detected during palming,
             // state is preserved (spatial memory). The face reappearing resets it.
 
-            // 3. Stretch Logging Logic
+            // 3. Stretch Logging Logic + Beep Control
             if (wasPalming && !isCurrentlyPalming) {
+                stopPalmingBeep();
                 if (sessionDuration > 0 && currentStretchStart) {
                     completedStretches.push({
                         duration: sessionDuration,
@@ -386,6 +400,9 @@
                         end_time: Date.now() / 1000
                     });
                 }
+            }
+            if (!wasPalming && isCurrentlyPalming) {
+                startPalmingBeep();
             }
 
             // 4. Timer Update
@@ -521,6 +538,7 @@
 
         function stopCamera() {
             if (camera) { camera.stop(); }
+            stopPalmingBeep();
             
             // Catch any active stretch
             if (isCurrentlyPalming && sessionDuration > 0 && currentStretchStart) {
@@ -569,6 +587,36 @@
         let isMuted = false;
         let volumeBeforeMute = 0.5;
         let currentAudioTrack = null;
+
+        // === Periodic Palming Beep ===
+        let palmingBeepInterval = null;
+
+        function startPalmingBeep() {
+            if (palmingBeepInterval) return; // already running
+            playBeepTone(); // play immediately on start
+            palmingBeepInterval = setInterval(playBeepTone, 1000);
+        }
+
+        function stopPalmingBeep() {
+            if (palmingBeepInterval) {
+                clearInterval(palmingBeepInterval);
+                palmingBeepInterval = null;
+            }
+        }
+
+        function playBeepTone() {
+            const ctx = getAudioContext();
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.value = 880; // A5 — clear but not harsh
+            gain.gain.setValueAtTime(0.15, ctx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.12);
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.start(ctx.currentTime);
+            osc.stop(ctx.currentTime + 0.12);
+        }
 
         function getAudioContext() {
             if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
