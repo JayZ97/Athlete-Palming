@@ -332,6 +332,31 @@
             return Math.sqrt(Math.pow(p1.x - p2.x, 2) + Math.pow(p1.y - p2.y, 2));
         }
 
+        // Helper: Palm Orientation via Cross-Product Normal
+        // Uses wrist(0), index_mcp(5), pinky_mcp(17) to compute the palm's
+        // facing direction. The z-component of the cross product of two vectors
+        // on the palm plane reveals whether the palm faces toward or away
+        // from the camera — the winding order of landmarks flips with orientation.
+        function isPalmFacingEyes(handLandmarks, isRightHand) {
+            const wrist    = handLandmarks[0];
+            const indexMCP = handLandmarks[5];
+            const pinkyMCP = handLandmarks[17];
+
+            // 2D vectors from wrist to index and pinky knuckles
+            const v1x = indexMCP.x - wrist.x;
+            const v1y = indexMCP.y - wrist.y;
+            const v2x = pinkyMCP.x - wrist.x;
+            const v2y = pinkyMCP.y - wrist.y;
+
+            // Z-component of cross product (v1 × v2)
+            const crossZ = v1x * v2y - v1y * v2x;
+
+            // When the back of hand faces camera (palm toward eyes):
+            //   Right hand → crossZ > 0
+            //   Left hand  → crossZ < 0
+            return isRightHand ? crossZ > 0 : crossZ < 0;
+        }
+
         // The Engine: Runs automatically every time the webcam generates a new frame
         holistic.onResults((results) => {
             let warningMsg = "";
@@ -378,10 +403,14 @@
                 dL = getDistance(pL, eL);
                 dR = getDistance(pR, eR);
 
-                // Dynamic IPD-Scaled Threshold Check
+                // Palm Orientation Check (cross-product normal)
+                const leftPalmOk  = isPalmFacingEyes(results.leftHandLandmarks, false);
+                const rightPalmOk = isPalmFacingEyes(results.rightHandLandmarks, true);
+
+                // Dynamic IPD-Scaled Threshold + Orientation Check
                 const dynamicMax  = Math.max(ipd * BASE_RATIO, MIN_RATIO);
                 const dynamicExit = Math.max(ipd * BASE_RATIO * HYSTERESIS, MIN_RATIO);
-                if (dL < dynamicMax && dR < dynamicMax) {
+                if (dL < dynamicMax && dR < dynamicMax && leftPalmOk && rightPalmOk) {
                     isCurrentlyPalming = true;
                 } else if (dL > dynamicExit || dR > dynamicExit) {
                     isCurrentlyPalming = false;
