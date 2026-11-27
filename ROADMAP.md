@@ -6,7 +6,7 @@ Planned features to implement later. These are designed and documented but not y
 
 ## 1. Configurable Event Stream (`events.js`)
 
-**Status:** Designed, not implemented
+**Status:** Implemented (`static/js/events.js`, `CONFIG.events`)
 
 **What it does:** Fires timed actions during palming — e.g., "1 second after palming starts, play a posture narration", "at 5 minutes cumulative, show a congratulations banner."
 
@@ -37,7 +37,7 @@ CONFIG.events = {
 
 ## 2. Palming Posture Overlap Detection
 
-**Status:** Researched, not implemented
+**Status:** Implemented (`computeOverlapQuality` in `static/js/detection.js`, `CONFIG.overlap`)
 
 **What it does:** Validates that the user is performing proper Bates Method palming — specifically that the fingers of both hands are crossed/overlapping on the forehead, not just placed side-by-side.
 

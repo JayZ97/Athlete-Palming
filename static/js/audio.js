@@ -12,6 +12,7 @@ let masterVolume = CONFIG.audio.DEFAULT_VOLUME;
 let isMuted = false;
 let volumeBeforeMute = CONFIG.audio.DEFAULT_VOLUME;
 let currentAudioTrack = null;
+let duckMultiplier = 1;
 
 // === Periodic Palming Beep ===
 let palmingBeepInterval = null;
@@ -41,6 +42,23 @@ function playBeepTone() {
     gain.connect(ctx.destination);
     osc.start(ctx.currentTime);
     osc.stop(ctx.currentTime + CONFIG.audio.BEEP_DURATION_SEC);
+}
+
+function playChime() {
+    const ctx = getAudioContext();
+    CONFIG.chime.FREQUENCIES.forEach((freq, i) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.value = freq;
+        const start = ctx.currentTime + i * CONFIG.chime.NOTE_DELAY_SEC;
+        gain.gain.setValueAtTime(CONFIG.chime.INITIAL_GAIN, start);
+        gain.gain.exponentialRampToValueAtTime(CONFIG.chime.FADE_TARGET, start + CONFIG.chime.NOTE_DURATION_SEC);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(start);
+        osc.stop(start + CONFIG.chime.NOTE_DURATION_SEC);
+    });
 }
 
 function getAudioContext() {
@@ -75,7 +93,7 @@ function toggleAudio(btn) {
     if (type === 'file') {
         currentFileAudio = new Audio(btn.dataset.src);
         currentFileAudio.loop = true;
-        currentFileAudio.volume = masterVolume;
+        currentFileAudio.volume = masterVolume * duckMultiplier;
         currentFileAudio.play();
         currentAudioTrack = btn.textContent.trim();
     } else if (type === 'pink') {
@@ -131,13 +149,28 @@ function playBinauralBeat(freqDiff) {
     currentOscNodes.push(leftOsc, rightOsc);
 }
 
-function setVolume(val) {
-    masterVolume = parseFloat(val);
-    if (currentFileAudio) currentFileAudio.volume = masterVolume;
+function applyBackgroundVolume() {
+    const effective = masterVolume * duckMultiplier;
+    if (currentFileAudio) currentFileAudio.volume = effective;
     if (currentGainNode) {
         const isBinaural = activeBtn && activeBtn.dataset.type === 'binaural';
-        currentGainNode.gain.value = isBinaural ? masterVolume * CONFIG.audio.BINAURAL_GAIN_SCALE : masterVolume;
+        currentGainNode.gain.value = isBinaural ? effective * CONFIG.audio.BINAURAL_GAIN_SCALE : effective;
     }
+}
+
+function duckBackgroundAudio(factor) {
+    duckMultiplier = factor;
+    applyBackgroundVolume();
+}
+
+function restoreBackgroundAudio() {
+    duckMultiplier = 1;
+    applyBackgroundVolume();
+}
+
+function setVolume(val) {
+    masterVolume = parseFloat(val);
+    applyBackgroundVolume();
     if (masterVolume > 0) { isMuted = false; document.getElementById('muteBtn').textContent = '🔊'; }
     // Persist volume preference
     localStorage.setItem(CONFIG.storage.KEY_VOLUME, masterVolume);
@@ -151,11 +184,7 @@ function toggleMute() {
     } else {
         isMuted = true; volumeBeforeMute = masterVolume; masterVolume = 0; slider.value = 0; muteBtn.textContent = '🔇';
     }
-    if (currentFileAudio) currentFileAudio.volume = masterVolume;
-    if (currentGainNode) {
-        const isBinaural = activeBtn && activeBtn.dataset.type === 'binaural';
-        currentGainNode.gain.value = isBinaural ? masterVolume * CONFIG.audio.BINAURAL_GAIN_SCALE : masterVolume;
-    }
+    applyBackgroundVolume();
 }
 
 // ============================================

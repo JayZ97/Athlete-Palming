@@ -1,7 +1,8 @@
 // ============================================
 // CLIENT-SIDE COMPUTER VISION (MediaPipe JS)
-// Depends on: config.js (CONFIG.detection, CONFIG.landmarks)
+// Depends on: config.js (CONFIG.detection, CONFIG.overlap, CONFIG.landmarks)
 //             audio.js (startPalmingBeep, stopPalmingBeep)
+//             events.js (processEventStream, onPalmingStretchEnd, showEventNotification)
 // ============================================
 
 const videoElement = document.getElementById('videoElement');
@@ -14,6 +15,7 @@ let lastIPD = null;        // stores last valid IPD for spatial memory phase
 let currentStretchStart = null;
 let sessionDuration = 0;
 let completedStretches = [];
+let lastOverlapHintTime = 0;
 
 // Setup MediaPipe Holistic Model via CDN
 const holistic = new Holistic({locateFile: (file) => {
@@ -55,6 +57,40 @@ function isPalmFacingEyes(handLandmarks, isRightHand) {
     //   Right hand → crossZ > 0
     //   Left hand  → crossZ < 0
     return isRightHand ? crossZ > 0 : crossZ < 0;
+}
+
+// Helper: Mean position of the four finger tips for overlap estimation
+function getFingertipCentroid(handLandmarks) {
+    const tipIndices = [
+        CONFIG.landmarks.INDEX_TIP,
+        CONFIG.landmarks.MIDDLE_TIP,
+        CONFIG.landmarks.RING_TIP,
+        CONFIG.landmarks.PINKY_TIP,
+    ];
+    const sum = tipIndices.reduce((acc, idx) => {
+        const pt = handLandmarks[idx];
+        return { x: acc.x + pt.x, y: acc.y + pt.y };
+    }, { x: 0, y: 0 });
+    return { x: sum.x / tipIndices.length, y: sum.y / tipIndices.length };
+}
+
+// Helper: Bates Method Posture Overlap Quality Score (0–1)
+// Evaluates fingertip clustering, pinky-edge proximity, and palm convergence.
+function computeOverlapQuality(leftHand, rightHand, ipd) {
+    const leftTips  = getFingertipCentroid(leftHand);
+    const rightTips = getFingertipCentroid(rightHand);
+
+    const tipDist     = getDistance(leftTips, rightTips);
+    const pinkyDist   = getDistance(leftHand[CONFIG.landmarks.PINKY_MCP], rightHand[CONFIG.landmarks.PINKY_MCP]);
+    const centerDist  = getDistance(leftHand[CONFIG.landmarks.PALM_CENTER], rightHand[CONFIG.landmarks.PALM_CENTER]);
+
+    let passed = 0;
+    if (tipDist    <= ipd * CONFIG.overlap.FINGERTIP_CLUSTER_RATIO)    passed++;
+    if (pinkyDist  <= ipd * CONFIG.overlap.PINKY_PROXIMITY_RATIO)      passed++;
+    if (centerDist <= ipd * CONFIG.overlap.CENTROID_CONVERGENCE_RATIO) passed++;
+
+    const score = passed / 3;
+    return { score, hasOverlap: score >= CONFIG.overlap.MIN_QUALITY_SCORE };
 }
 
 // The Engine: Runs automatically every time the webcam generates a new frame
@@ -110,6 +146,18 @@ holistic.onResults((results) => {
         // Dynamic IPD-Scaled Threshold + Orientation Check
         const dynamicMax  = Math.max(ipd * CONFIG.detection.BASE_RATIO, CONFIG.detection.MIN_RATIO);
         const dynamicExit = Math.max(ipd * CONFIG.detection.BASE_RATIO * CONFIG.detection.HYSTERESIS, CONFIG.detection.MIN_RATIO);
+        const approachMax = Math.max(ipd * CONFIG.overlap.APPROACH_RATIO, CONFIG.detection.MIN_RATIO);
+
+        // Optional posture overlap quality hint while hands approach the face
+        if (CONFIG.overlap.enabled && !isCurrentlyPalming && dL < approachMax && dR < approachMax && leftPalmOk && rightPalmOk) {
+            const overlap = computeOverlapQuality(results.leftHandLandmarks, results.rightHandLandmarks, ipd);
+            const now = Date.now();
+            if (!overlap.hasOverlap && (now - lastOverlapHintTime >= CONFIG.overlap.HINT_COOLDOWN_MS)) {
+                lastOverlapHintTime = now;
+                showEventNotification('👐 Try overlapping your fingers on your forehead');
+            }
+        }
+
         if (dL < dynamicMax && dR < dynamicMax && leftPalmOk && rightPalmOk) {
             isCurrentlyPalming = true;
         } else if (dL > dynamicExit || dR > dynamicExit) {
@@ -119,9 +167,10 @@ holistic.onResults((results) => {
     // NOTE: No else branch here — when hands aren't detected during palming,
     // state is preserved (spatial memory). The face reappearing resets it.
 
-    // 3. Stretch Logging Logic + Beep Control
+    // 3. Stretch Logging Logic + Beep & Event Stream Control
     if (wasPalming && !isCurrentlyPalming) {
         stopPalmingBeep();
+        onPalmingStretchEnd();
         if (sessionDuration > 0 && currentStretchStart) {
             completedStretches.push({
                 duration: sessionDuration,
@@ -142,6 +191,7 @@ holistic.onResults((results) => {
         sessionDuration = Math.floor((Date.now() / 1000) - currentStretchStart);
         // Track cumulative palming time for goal
         cumulativePalmingTime = getTotalPalmedSeconds() + sessionDuration;
+        processEventStream(sessionDuration, cumulativePalmingTime);
     } else {
         currentStretchStart = null;
         sessionDuration = 0;

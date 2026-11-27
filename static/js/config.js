@@ -45,6 +45,37 @@ const CONFIG = {
         MIN_TRACKING_CONF:     0.5,    // minimum tracking confidence between frames
     },
 
+    // --- Posture Overlap Quality Check (Bates Method) ---
+    overlap: {
+        enabled:                   true,
+        APPROACH_RATIO:            2.8,   // check while hands approach face (within 2.8× IPD)
+        FINGERTIP_CLUSTER_RATIO:   1.2,   // max fingertip centroid distance (× IPD)
+        PINKY_PROXIMITY_RATIO:     1.6,   // max pinky-MCP distance (× IPD)
+        CENTROID_CONVERGENCE_RATIO: 2.0,  // max palm-center convergence (× IPD)
+        MIN_QUALITY_SCORE:         0.5,   // minimum fraction of checks passing (0–1)
+        HINT_COOLDOWN_MS:          15000, // minimum gap between repeated posture hints
+    },
+
+    // --- Configurable Event Stream ---
+    events: {
+        enabled:                  true,
+        NARRATION_VOLUME:         0.7,    // narration playback volume (0–1)
+        DUCK_FACTOR:              0.25,   // background soundscape volume multiplier during narration
+        NOTIFICATION_DURATION_MS: 4000,   // how long event notification banners stay visible
+        triggers: [
+            {
+                at_sec: 1,
+                timeBase: 'stretch',
+                action: 'narration',
+                src: '/static/audio/narrations/posture_check.mp3',
+                fallbackMessage: '👐 Keep palms cupped gently over closed eyes',
+            },
+            { at_sec: 30,  timeBase: 'stretch',    action: 'notification', message: '🧘 Relax your shoulders...' },
+            { at_sec: 60,  timeBase: 'cumulative', action: 'chime' },
+            { at_sec: 300, timeBase: 'cumulative', action: 'notification', message: '🎯 5 minutes — amazing focus!' },
+        ],
+    },
+
     // --- Session & Goal Timer ---
     session: {
         DEFAULT_GOAL_SEC:      300,    // 5 minutes
@@ -81,6 +112,10 @@ const CONFIG = {
         WRIST:       0,
         INDEX_MCP:   5,        // index finger knuckle
         PINKY_MCP:   17,       // pinky knuckle
+        INDEX_TIP:   8,        // index fingertip
+        MIDDLE_TIP:  12,       // middle fingertip
+        RING_TIP:    16,       // ring fingertip
+        PINKY_TIP:   20,       // pinky fingertip
     },
 
     // --- Persistence (localStorage keys) ---

@@ -1,8 +1,9 @@
 // ============================================
 // SESSION CONTROLS & GOAL TIMER
 // Depends on: config.js (CONFIG.session, CONFIG.chime)
-//             audio.js (getAudioContext, stopPalmingBeep)
+//             audio.js (playChime, stopPalmingBeep)
 //             history.js (loadSessions, loadStats)
+//             events.js (resetEventStream)
 //             detection.js (completedStretches, sessionDuration, etc.)
 // ============================================
 
@@ -41,25 +42,9 @@ function checkGoalCompletion() {
     // Trigger notification when goal is hit
     if (!goalReached && goalSeconds > 0 && cumulativePalmingTime >= goalSeconds) {
         goalReached = true;
-        playGoalChime();
+        playChime();
         showGoalNotification();
     }
-}
-
-function playGoalChime() {
-    const ctx = getAudioContext();
-    // Play a pleasant ascending chime (C5 → E5 → G5)
-    CONFIG.chime.FREQUENCIES.forEach((freq, i) => {
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.type = 'sine';
-        osc.frequency.value = freq;
-        gain.gain.setValueAtTime(CONFIG.chime.INITIAL_GAIN, ctx.currentTime + i * CONFIG.chime.NOTE_DELAY_SEC);
-        gain.gain.exponentialRampToValueAtTime(CONFIG.chime.FADE_TARGET, ctx.currentTime + i * CONFIG.chime.NOTE_DELAY_SEC + CONFIG.chime.NOTE_DURATION_SEC);
-        osc.connect(gain); gain.connect(ctx.destination);
-        osc.start(ctx.currentTime + i * CONFIG.chime.NOTE_DELAY_SEC);
-        osc.stop(ctx.currentTime + i * CONFIG.chime.NOTE_DELAY_SEC + CONFIG.chime.NOTE_DURATION_SEC);
-    });
 }
 
 function showGoalNotification() {
@@ -78,6 +63,8 @@ function startCamera() {
     sessionDuration = 0;
     cumulativePalmingTime = 0;
     goalReached = false;
+    lastOverlapHintTime = 0;
+    resetEventStream();
 
     document.getElementById('videoPlaceholder').style.opacity = '0';
     document.getElementById('videoElement').style.display = 'block';
@@ -104,6 +91,7 @@ function startCamera() {
 function stopCamera() {
     if (camera) { camera.stop(); }
     stopPalmingBeep();
+    resetEventStream();
     
     // Catch any active stretch
     if (isCurrentlyPalming && sessionDuration > 0 && currentStretchStart) {

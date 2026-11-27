@@ -49,6 +49,12 @@
         <span id="goalNotifText">Goal complete! Great session.</span>
     </div>
 
+    <!-- EVENT / POSTURE NOTIFICATION BANNER -->
+    <div class="event-notification" id="eventNotification">
+        <span class="notif-icon">✨</span>
+        <span id="eventNotifText"></span>
+    </div>
+
     <!-- AUDIO PANEL -->
     <div class="glass-card audio-panel" id="audioPanel">
         <div class="card-title">🎵 Soundscape</div>
@@ -92,10 +98,11 @@
         <div id="historyList"><div class="empty-history">Loading history...</div></div>
     </div>
 
-    <!-- JS Modules (load order matters: config → audio → history → detection → session) -->
+    <!-- JS Modules (load order matters: config → audio → history → events → detection → session) -->
     <script src="/static/js/config.js"></script>
     <script src="/static/js/audio.js"></script>
     <script src="/static/js/history.js"></script>
+    <script src="/static/js/events.js"></script>
     <script src="/static/js/detection.js"></script>
     <script src="/static/js/session.js"></script>
 </body>

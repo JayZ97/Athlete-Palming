@@ -149,6 +149,21 @@ input[type="range"]::-webkit-slider-thumb {
 .goal-notification.show { transform: translateX(-50%) translateY(0); }
 .goal-notification .notif-icon { font-size: 1.3rem; }
 
+/* --- Event & Posture Hint Banner --- */
+.event-notification {
+    position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%) translateY(100px);
+    background: var(--glass-bg, rgba(20, 35, 34, 0.92)); color: #fff;
+    border: 1px solid rgba(130, 210, 160, 0.35);
+    backdrop-filter: blur(12px);
+    padding: 12px 24px; border-radius: 999px; font-size: 0.9rem; font-weight: 500;
+    display: flex; align-items: center; gap: 10px;
+    box-shadow: 0 8px 30px rgba(0,0,0,0.25);
+    z-index: 999; transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+    pointer-events: none;
+}
+.event-notification.show { transform: translateX(-50%) translateY(0); }
+.event-notification .notif-icon { font-size: 1.1rem; }
+
 /* --- Goal Progress Bar --- */
 #goalProgress {
     position: absolute; bottom: 20px; left: 24px; right: 24px;

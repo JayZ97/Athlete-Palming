@@ -15,7 +15,8 @@ This file contains persistent guidelines and instructions for AI agents working 
   - `config.js` — centralized CONFIG object with all tunable constants
   - `audio.js` — Web Audio API, soundscapes, volume, beeps
   - `history.js` — session history display, stats rendering, formatting helpers
-  - `detection.js` — MediaPipe computer vision, palming detection engine
+  - `events.js` — configurable timed event stream (narrations, chimes, notifications)
+  - `detection.js` — MediaPipe computer vision, palming & overlap detection engine
   - `session.js` — camera lifecycle, goal timer, session data submission
 - **HTML templates** in `templates/` should contain only markup — no inline `<style>` or `<script>` blocks.
 - When adding a new feature, create a new JS/CSS file if it doesn't fit logically into an existing one.
@@ -25,8 +26,9 @@ Scripts share the global scope (no ES modules). Load order matters:
 1. `config.js` (no dependencies — loaded first, provides CONFIG to all)
 2. `audio.js` (depends on config.js)
 3. `history.js` (depends on config.js)
-4. `detection.js` (depends on config.js, audio.js)
-5. `session.js` (depends on all above)
+4. `events.js` (depends on config.js, audio.js)
+5. `detection.js` (depends on config.js, audio.js, events.js)
+6. `session.js` (depends on all above)
 
 ### No Magic Numbers
 - **Never use unexplained numeric literals in logic code.** Every tunable value must be a named constant.
